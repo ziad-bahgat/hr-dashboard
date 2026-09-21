@@ -26,7 +26,7 @@ function createSchema(database) {
       profile_url TEXT,
       linkedin_url TEXT,
       whatsapp TEXT,
-      annual_balance INTEGER DEFAULT 21,
+      annual_balance INTEGER DEFAULT 15,
       casual_balance INTEGER DEFAULT 6,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -82,6 +82,8 @@ function createSchema(database) {
       subject TEXT,
       type TEXT,
       body TEXT,
+      start_date TEXT,
+      end_date TEXT,
       status TEXT NOT NULL DEFAULT 'Under Review',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
@@ -133,6 +135,8 @@ function createSchema(database) {
   if (!columnExists(database, 'shifts', 'check_in_location_name')) database.exec(`ALTER TABLE shifts ADD COLUMN check_in_location_name TEXT`);
   if (!columnExists(database, 'shifts', 'check_out_location_name')) database.exec(`ALTER TABLE shifts ADD COLUMN check_out_location_name TEXT`);
   if (!columnExists(database, 'shifts', 'device_type')) database.exec(`ALTER TABLE shifts ADD COLUMN device_type TEXT`);
+  if (!columnExists(database, 'requests', 'start_date')) database.exec(`ALTER TABLE requests ADD COLUMN start_date TEXT`);
+  if (!columnExists(database, 'requests', 'end_date')) database.exec(`ALTER TABLE requests ADD COLUMN end_date TEXT`);
 }
 
 function seed(database) {
@@ -234,6 +238,9 @@ export const db = {
     if (userCount.count === 0) {
       seed(this.database);
     }
+
+    // Migration: Pending -> Assigned
+    this.database.prepare("UPDATE tasks SET status = 'Assigned' WHERE status = 'Pending'").run();
   },
 
   // Users
@@ -391,27 +398,29 @@ export const db = {
     const r = this.database.prepare(`
       INSERT INTO tasks (user_id, name, description, assigned_by, due_date, status, created_at, last_status_modified_at, modified_by)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(userId, name || null, description, assignedBy, dueDate || null, 'Pending', now, now, assignedBy);
+    `).run(userId, name || null, description, assignedBy, dueDate || null, 'Assigned', now, now, assignedBy);
     return this.database.prepare('SELECT * FROM tasks WHERE id = ?').get(r.lastInsertRowid);
   },
 
   updateTask(id, fields) {
     const current = this.database.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
     if (!current) return null;
-    const updated = { ...current, ...fields };
+    
+    // Only update fields that are defined in the fields object
+    const updateEntries = Object.entries(fields).filter(([_, v]) => v !== undefined);
+    if (updateEntries.length === 0) return this.getTask(id);
+
     const now = new Date().toISOString();
-    this.database.prepare(`
-      UPDATE tasks SET name=@name, description=@description, due_date=@due_date, status=@status, last_status_modified_at=@last_status_modified_at, modified_by=@modified_by WHERE id=@id
-    `).run({
-      id,
-      name: updated.name,
-      description: updated.description,
-      due_date: updated.due_date,
-      status: updated.status,
-      last_status_modified_at: now,
-      modified_by: updated.modified_by,
-    });
-    return this.database.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+    const setClause = updateEntries.map(([k, _]) => {
+      const dbKey = k === 'dueDate' ? 'due_date' : k;
+      return `${dbKey} = ?`;
+    }).join(', ') + ', last_status_modified_at = ?, modified_by = ?';
+
+    const values = updateEntries.map(([_, v]) => v);
+    values.push(now, fields.modified_by || current.modified_by, id);
+
+    this.database.prepare(`UPDATE tasks SET ${setClause} WHERE id = ?`).run(...values);
+    return this.getTask(id);
   },
 
   deleteTask(id) {
@@ -564,34 +573,71 @@ export const db = {
 
   getEmployeeShifts(employeeId) {
     const tableName = `employee_shifts_${employeeId}`;
-    console.log('Getting shifts for table:', tableName);
-    
-    // Check if table exists
-    const tableExists = this.database.prepare(`
-      SELECT name FROM sqlite_master WHERE type='table' AND name=?
-    `).get(tableName);
-    
-    console.log('Table exists check:', { tableName, exists: !!tableExists });
-    
-    if (!tableExists) {
-      console.log('Table does not exist, returning empty array');
-      return [];
-    }
-    
+    const tableExists = this.database.prepare(
+      `SELECT name FROM sqlite_master WHERE type='table' AND name=?`
+    ).get(tableName);
+    if (!tableExists) return [];
     try {
-      const shifts = this.database.prepare(`
+      return this.database.prepare(`
         SELECT s.*, l.name as location_name, l.latitude, l.longitude
-        FROM ${tableName} s 
-        LEFT JOIN locations l ON s.location_id = l.id 
+        FROM ${tableName} s
+        LEFT JOIN locations l ON s.location_id = l.id
         ORDER BY s.date ASC, s.start_time ASC
       `).all();
-      
-      console.log('Retrieved shifts:', shifts);
-      return shifts;
-    } catch (error) {
-      console.error('Error getting employee shifts:', error);
+    } catch {
       return [];
     }
+  },
+
+  // Returns total planned hours (from assigned shifts) for a given user in a given month
+  getScheduledHoursForMonth(employeeId, year, month) {
+    const tableName = `employee_shifts_${employeeId}`;
+    const tableExists = this.database.prepare(
+      `SELECT name FROM sqlite_master WHERE type='table' AND name=?`
+    ).get(tableName);
+    if (!tableExists) return 0;
+    try {
+      // month is 1-based (e.g. 4 = April)
+      const prefix = `${year}-${String(month).padStart(2, '0')}`;
+      const shifts = this.database.prepare(
+        `SELECT start_time, end_time FROM ${tableName} WHERE date LIKE ?`
+      ).all(`${prefix}%`);
+      return shifts.reduce((sum, s) => {
+        const start = new Date(`1970-01-01T${s.start_time}`);
+        const end   = new Date(`1970-01-01T${s.end_time}`);
+        const hrs = Math.max(0, (end - start) / (1000 * 60 * 60));
+        return sum + hrs;
+      }, 0);
+    } catch {
+      return 0;
+    }
+  },
+
+  // Returns live attendance status for all employees (for Manager tracking page)
+  getAllEmployeesLiveStatus() {
+    const employees = this.database.prepare(
+      `SELECT * FROM users WHERE role = 'Employee' ORDER BY name`
+    ).all();
+    return employees.map(emp => {
+      const openShift = this.getOpenShiftForUser(emp.id);
+      const lastShift = this.database.prepare(
+        `SELECT * FROM shifts WHERE user_id = ? ORDER BY check_in_time DESC LIMIT 1`
+      ).get(emp.id);
+      return {
+        id: emp.id,
+        name: emp.name,
+        email: emp.email,
+        profileUrl: emp.profile_url,
+        isCheckedIn: !!openShift,
+        checkInTime: openShift?.check_in_time || null,
+        checkInLocation: openShift?.check_in_location_name || null,
+        checkInLat: openShift?.check_in_lat || null,
+        checkInLng: openShift?.check_in_lng || null,
+        lastCheckOutTime: lastShift?.check_out_time || null,
+        lastCheckOutLocation: lastShift?.check_out_location_name || null,
+        deviceType: openShift?.device_type || null,
+      };
+    });
   },
 
   deleteEmployeeShift(employeeId, shiftId) {
@@ -743,7 +789,7 @@ export const db = {
 
   listRequestsForManager(managerId) {
     return this.database.prepare(`
-      SELECT r.*, u.name as user_name 
+      SELECT r.*, u.name as user_name, u.annual_balance, u.casual_balance
       FROM requests r 
       LEFT JOIN users u ON r.user_id = u.id 
       WHERE r.manager_id = ? 
@@ -751,17 +797,73 @@ export const db = {
     `).all(managerId);
   },
 
-  createRequest({ userId, subject, type, body, managerId }) {
+  createRequest({ userId, subject, type, body, managerId, startDate, endDate }) {
+    const isLeave = ['Annual', 'Annual Leave', 'Urgent Leave', 'Casual', 'Casual Leave'].includes(type);
+    
+    // Front-end collision engine blocking Employee from overlapping requests
+    if (isLeave && startDate && endDate) {
+      const overlap = this.database.prepare(`
+        SELECT COUNT(*) as collisions FROM requests 
+        WHERE user_id = ? 
+          AND status IN ('Under Review', 'Accepted') 
+          AND type IN ('Annual', 'Annual Leave', 'Urgent Leave', 'Casual', 'Casual Leave') 
+          AND start_date <= ? 
+          AND end_date >= ?
+      `).get(userId, endDate, startDate);
+      
+      if (overlap.collisions > 0) {
+        throw new Error('COLLISION_DOUBLE_BOOKED');
+      }
+    }
+
     const now = new Date().toISOString();
     const r = this.database.prepare(`
-      INSERT INTO requests (user_id, manager_id, subject, type, body, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(userId, managerId, subject, type, body, 'Under Review', now, now);
+      INSERT INTO requests (user_id, manager_id, subject, type, body, start_date, end_date, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(userId, managerId, subject, type, body, startDate || null, endDate || null, 'Under Review', now, now);
     return this.database.prepare('SELECT * FROM requests WHERE id = ?').get(r.lastInsertRowid);
   },
 
   updateRequestStatus(id, status, managerId) {
     const now = new Date().toISOString();
+    const req = this.database.prepare('SELECT * FROM requests WHERE id = ?').get(id);
+    
+    if (status === 'Accepted' && req && req.status !== 'Accepted') {
+      const isLeave = ['Annual', 'Annual Leave', 'Urgent Leave', 'Casual', 'Casual Leave'].includes(req.type);
+
+      // Collision Engine Check for Leave Dates
+      if (isLeave && req.start_date && req.end_date) {
+        const overlap = this.database.prepare(`
+          SELECT COUNT(*) as collisions FROM requests 
+          WHERE user_id = ? 
+            AND status = 'Accepted' 
+            AND type IN ('Annual', 'Annual Leave', 'Urgent Leave', 'Casual', 'Casual Leave') 
+            AND id != ? 
+            AND start_date <= ? 
+            AND end_date >= ?
+        `).get(req.user_id, id, req.end_date, req.start_date);
+        
+        if (overlap.collisions > 0) {
+          throw new Error('COLLISION_DOUBLE_BOOKED');
+        }
+      }
+
+      let days = 1;
+      if (req.start_date && req.end_date) {
+        const start = new Date(req.start_date);
+        const end = new Date(req.end_date);
+        if (!isNaN(start) && !isNaN(end)) {
+          days = Math.max(1, Math.floor((end - start) / 86400000) + 1);
+        }
+      }
+      
+      if (req.type === 'Annual' || req.type === 'Annual Leave') {
+        this.database.prepare('UPDATE users SET annual_balance = annual_balance - ? WHERE id = ?').run(days, req.user_id);
+      } else if (req.type === 'Urgent Leave' || req.type === 'Casual' || req.type === 'Casual Leave') {
+        this.database.prepare('UPDATE users SET casual_balance = casual_balance - ? WHERE id = ?').run(days, req.user_id);
+      }
+    }
+
     this.database.prepare(`
       UPDATE requests SET status = ?, manager_id = ?, updated_at = ? WHERE id = ?
     `).run(status, managerId, now, id);
@@ -786,6 +888,10 @@ export const db = {
 
   markNotificationAsRead(id) {
     this.database.prepare('UPDATE notifications SET read = 1 WHERE id = ?').run(id);
+  },
+
+  markAllNotificationsAsRead(userId) {
+    this.database.prepare('UPDATE notifications SET read = 1 WHERE user_id = ?').run(userId);
   },
 
   // User Profile

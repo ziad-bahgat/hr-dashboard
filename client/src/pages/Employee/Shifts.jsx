@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import api from '../../api';
 import Card from '../../components/Card';
 import { useAuth } from '../../context/AuthContext';
@@ -147,7 +147,11 @@ export default function Shifts() {
       
     } catch (error) {
       console.error('Error checking in:', error);
-      setError('Failed to check in. Please try again.');
+      if (error?.code === 1 || /denied/i.test(error?.message || '')) {
+        setError('Location permission denied. Please enable location to check in.');
+      } else {
+        setError('Failed to check in. Please try again.');
+      }
     } finally {
       setCheckingIn(false);
     }
@@ -183,7 +187,11 @@ export default function Shifts() {
       
     } catch (error) {
       console.error('Error checking out:', error);
-      setError('Failed to check out. Please try again.');
+      if (error?.code === 1 || /denied/i.test(error?.message || '')) {
+        setError('Location permission denied. Please enable location to check out.');
+      } else {
+        setError('Failed to check out. Please try again.');
+      }
     } finally {
       setCheckingOut(false);
     }
@@ -202,81 +210,44 @@ export default function Shifts() {
     return Math.floor(diffDays/7) + 1;
   };
 
-  const exportScheduleToPDF = () => {
-    if (!shifts || shifts.length === 0) {
-      alert('No schedule data available to export.');
+
+
+  const exportShiftHistoryToExcel = () => {
+    if (!sessions || sessions.length === 0) {
+      alert('No shift history data available to export.');
       return;
     }
-    const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
-    const todayIso = new Date().toISOString().slice(0,10);
-    const week = weekNumberFromISO(todayIso);
-    const title = `My Live Schedule - ${user?.name || ''} (Week ${week})`;
-    doc.setFontSize(14);
-    doc.text(title, 40, 40);
 
-    // Group shifts by date for PDF export
-    const groupedShifts = groupShiftsByDate(shifts);
-    
-    const rows = groupedShifts.map(dayGroup => {
-      const shiftsText = dayGroup.shifts.map(shift => 
-        `${formatTime12h(shift.start_time)} – ${formatTime12h(shift.end_time)}`
-      ).join('\n');
+    const historyData = sessions.map(session => {
+      const inDate = new Date(session.check_in_time);
+      const outDate = session.check_out_time ? new Date(session.check_out_time) : null;
       
-      const totalHours = dayGroup.shifts.reduce((sum, shift) => {
-        const start = new Date(`${dayGroup.date}T${shift.start_time}`);
-        const end = new Date(`${dayGroup.date}T${shift.end_time}`);
-        return sum + Math.max(0, (end - start) / (1000*60*60));
-      }, 0);
-      
-      const locationsText = dayGroup.shifts.map(shift => 
-        shift.location_name || '—'
-      ).join('\n');
-      
-      return [
-        new Date(dayGroup.date).toLocaleDateString('en-GB', {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric'
-        }),
-        dayGroup.dayName,
-        shiftsText,
-        `${totalHours.toFixed(1)}h`,
-        locationsText
-      ];
-    });
-
-    doc.autoTable({
-      startY: 60,
-      head: [['Date', 'Day', 'Shifts', 'Total Hours', 'Locations']],
-      body: rows,
-      theme: 'grid',
-      styles: { fontSize: 9 },
-      headStyles: { fillColor: [59, 130, 246] },
-      columnStyles: { 
-        0: { cellWidth: 80 }, 
-        1: { cellWidth: 60 }, 
-        2: { cellWidth: 120 }, 
-        3: { cellWidth: 60 },
-        4: { cellWidth: 'auto' }
+      let durationStr = '—';
+      if (outDate) {
+        const diffMs = outDate - inDate;
+        const diffHrs = Math.floor(diffMs / 3600000);
+        const diffMins = Math.floor((diffMs % 3600000) / 60000);
+        durationStr = `${diffHrs}h ${diffMins}m`;
       }
+
+      return {
+        'Employee Name': user?.name || 'Unknown',
+        'Date': inDate.toLocaleDateString('en-GB'),
+        'Check In Time': inDate.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+        'Check In Coordinates': session.check_in_lat && session.check_in_lng ? `${session.check_in_lat}, ${session.check_in_lng}` : '—',
+        'Check In Location Name': session.check_in_location_name || '—',
+        'Check Out Time': outDate ? outDate.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '—',
+        'Check Out Coordinates': session.check_out_lat && session.check_out_lng ? `${session.check_out_lat}, ${session.check_out_lng}` : '—',
+        'Check Out Location Name': session.check_out_location_name || '—',
+        'Duration': durationStr,
+        'Device': session.device_type || session.device_info || 'Unknown'
+      };
     });
 
-    doc.save(`shifts_${(user?.name || 'me').replace(/\s+/g,'_')}_${week}.pdf`);
-  };
-
-  const exportLoginHistoryToExcel = () => {
-    const loginHistoryData = loginHistory.map(login => ({
-      'Login Date & Time': new Date(login.login_timestamp).toLocaleString('en-GB'),
-      'Logout Date & Time': login.logout_timestamp ? new Date(login.logout_timestamp).toLocaleString('en-GB') : '—',
-      'Device Info': login.device_info || '—',
-      'IP Address': login.ip_address || '—',
-      'User Agent': login.user_agent || '—'
-    }));
-
-    const ws = XLSX.utils.json_to_sheet(loginHistoryData);
+    const ws = XLSX.utils.json_to_sheet(historyData);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Login History');
-    XLSX.writeFile(wb, `login_history_${user?.name}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, ws, 'Shift History');
+    XLSX.writeFile(wb, `shift_history_${(user?.name || 'me').replace(/\s+/g,'_')}_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
   const formatTime12h = (time) => {
@@ -484,6 +455,75 @@ export default function Shifts() {
     );
   };
 
+  const exportScheduleToPDF = () => {
+    try {
+      if (!filteredSortedShifts || filteredSortedShifts.length === 0) {
+        alert('No schedule data available to export for the current filters.');
+        return;
+      }
+
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+      
+      const dates = filteredSortedShifts.map(s => s.date).sort();
+      const minDate = new Date(dates[0]).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      const maxDate = new Date(dates[dates.length - 1]).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      const dateRangeStr = dates.length > 1 && minDate !== maxDate ? `${minDate} - ${maxDate}` : minDate;
+
+      const title = `My Live Schedule - ${user?.name || ''} (${dateRangeStr})`;
+      doc.setFontSize(14);
+      doc.text(title, 40, 40);
+
+      const groupedShifts = groupShiftsByDate(filteredSortedShifts);
+      
+      const rows = groupedShifts.map(dayGroup => {
+        const shiftsText = dayGroup.shifts.map(shift => 
+          `${formatTime12h(shift.start_time)} – ${formatTime12h(shift.end_time)}`
+        ).join('\n');
+        
+        const totalHours = dayGroup.shifts.reduce((sum, shift) => {
+          const start = new Date(`${dayGroup.date}T${shift.start_time}`);
+          const end = new Date(`${dayGroup.date}T${shift.end_time}`);
+          return sum + Math.max(0, (end - start) / (1000*60*60));
+        }, 0);
+        
+        const locationsText = dayGroup.shifts.map(shift => 
+          shift.location_name || '—'
+        ).join('\n');
+        
+        return [
+          new Date(dayGroup.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+          dayGroup.dayName,
+          shiftsText,
+          `${totalHours.toFixed(1)}h`,
+          locationsText
+        ];
+      });
+
+      // Execute autoTable completely securely using ESM mapped syntax
+      autoTable(doc, {
+        startY: 60,
+        head: [['Date', 'Day', 'Shifts', 'Total Hours', 'Locations']],
+        body: rows,
+        theme: 'grid',
+        styles: { fontSize: 9 },
+        headStyles: { fillColor: [59, 130, 246] },
+        columnStyles: { 
+          0: { cellWidth: 80 }, 
+          1: { cellWidth: 60 }, 
+          2: { cellWidth: 120 }, 
+          3: { cellWidth: 60 },
+          4: { cellWidth: 'auto' }
+        }
+      });
+
+      const cleanRangeStr = dateRangeStr.replace(/[^a-zA-Z0-9-]/g, '_');
+      doc.save(`shifts_${(user?.name || 'me').replace(/[^a-zA-Z0-9-]/g,'_')}_${cleanRangeStr}.pdf`);
+    } catch (err) {
+      console.error('PDF Generation Error:', err);
+      alert('Failed to generate PDF. Check console for details.');
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex justify-center items-center h-64">
@@ -555,9 +595,56 @@ export default function Shifts() {
             )}
           </div>
           {lastSession && (
-            <div className="text-xs text-gray-600">
-              <div>Last Check-In: {lastSession.check_in_time ? new Date(lastSession.check_in_time).toLocaleString('en-GB') : '—'}</div>
-              <div>Last Check-Out: {lastSession.check_out_time ? new Date(lastSession.check_out_time).toLocaleString('en-GB') : '—'}</div>
+            <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <div className="text-xs text-gray-500 uppercase tracking-wider mb-1">Check-in Details</div>
+                <div className="text-sm font-medium text-gray-900">
+                  {lastSession.check_in_time ? new Date(lastSession.check_in_time).toLocaleString('en-GB') : '—'}
+                </div>
+                <div className="text-sm text-gray-600 mt-1 flex items-center">
+                  <MapPinIcon className="h-4 w-4 mr-1 text-gray-400" />
+                  {lastSession.check_in_lat != null && lastSession.check_in_lng != null ? (
+                    <a
+                      href={`https://www.google.com/maps?q=${lastSession.check_in_lat},${lastSession.check_in_lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 hover:underline inline-flex items-center"
+                    >
+                      {lastSession.check_in_location_name 
+                        ? `#${lastSession.check_in_location_name}` 
+                        : 'Open in Google Maps'}
+                    </a>
+                  ) : (
+                    <span>Location Unavailable</span>
+                  )}
+                </div>
+              </div>
+              
+              <div>
+                <div className="text-xs text-gray-500 uppercase tracking-wider mb-1">Check-out Details</div>
+                <div className="text-sm font-medium text-gray-900">
+                  {lastSession.check_out_time ? new Date(lastSession.check_out_time).toLocaleString('en-GB') : '—'}
+                </div>
+                {lastSession.check_out_time && (
+                  <div className="text-sm text-gray-600 mt-1 flex items-center">
+                    <MapPinIcon className="h-4 w-4 mr-1 text-gray-400" />
+                    {lastSession.check_out_lat != null && lastSession.check_out_lng != null ? (
+                      <a
+                        href={`https://www.google.com/maps?q=${lastSession.check_out_lat},${lastSession.check_out_lng}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-blue-600 hover:underline inline-flex items-center"
+                      >
+                        {lastSession.check_out_location_name 
+                          ? `#${lastSession.check_out_location_name}` 
+                          : 'Open in Google Maps'}
+                      </a>
+                    ) : (
+                      <span>Location Unavailable</span>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -782,9 +869,9 @@ export default function Shifts() {
         </div>
       </Card>
 
-      {/* Login History - Redesigned */}
-      <Card title="Login History" actions={
-        <button onClick={exportLoginHistoryToExcel} className="bg-green-600 text-white px-3 py-2 rounded-md hover:bg-green-700 transition-colors text-sm">Export to Excel</button>
+      {/* Shift History - Redesigned */}
+      <Card title="Shift History Tracker" actions={
+        <button onClick={exportShiftHistoryToExcel} className="bg-green-600 text-white px-3 py-2 rounded-md hover:bg-green-700 transition-colors text-sm shadow-sm">Export to Excel</button>
       }>
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">

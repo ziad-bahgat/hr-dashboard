@@ -52,10 +52,6 @@ export default function AssignShifts() {
   // NEW: modal to show preview summary and table
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
 
-  // NEW: inline editing state for preview shifts
-  const [editingShiftId, setEditingShiftId] = useState(null);
-  const [editFields, setEditFields] = useState({ startTime: '', endTime: '', locationId: '', kind: 'Work' });
-
   // NEW: Locations search text
   const [locationQuery, setLocationQuery] = useState('');
 
@@ -121,18 +117,7 @@ export default function AssignShifts() {
     loadData();
   }, []);
 
-  useEffect(() => {
-    // listen for global locations updates
-    if (!window.__socketInitAssigned) {
-      window.__socketInitAssigned = true;
-    }
-    const cleanup = [];
-    try {
-      // Access socket via context
-      const { socket } = require('../../context/AuthContext');
-    } catch {}
-    return () => cleanup.forEach(fn => fn && fn());
-  }, []);
+
 
   // Auto-calculate working hours when start/end times change
   useEffect(() => {
@@ -178,8 +163,8 @@ export default function AssignShifts() {
       const nextSat = getUpcomingSaturdayUTC();
       setSelectedDate(toIsoUTC(nextSat));
       
-      // Load current week schedule (mock/demo)
-      loadCurrentWeekSchedule();
+      // Load current week schedule dynamically
+      await loadCurrentWeekSchedule();
       
     } catch (error) {
       console.error('Error loading data:', error);
@@ -189,15 +174,47 @@ export default function AssignShifts() {
     }
   };
 
-  const loadCurrentWeekSchedule = () => {
-    const mockShifts = [
-      { id: 1, date: '2025-08-14', employee: 'Alice Employee', employeeId: 2, startTime: '09:00', endTime: '17:00', location: 'Main Office', locationId: 1, kind: 'Work', status: 'confirmed' },
-      { id: 2, date: '2025-08-15', employee: 'Alice Employee', employeeId: 2, startTime: '12:00', endTime: '20:00', location: 'Warehouse A', locationId: 2, kind: 'Work', status: 'draft', isPreview: true },
-    ];
-    
-    setCurrentWeekShifts(mockShifts);
-    setTotalWorkingHours(16);
-    setHoursByLocation({ 'Main Office': 8, 'Warehouse A': 8 });
+  const loadCurrentWeekSchedule = async () => {
+    try {
+      const trackingRes = await api.get('/users/tracking');
+      const realShifts = [];
+      let totalHrs = 0;
+      const hrsByLoc = {};
+
+      trackingRes.data.forEach(emp => {
+        if (emp.assignedShifts) {
+          emp.assignedShifts.forEach(shift => {
+            const s = {
+              id: shift.id,
+              date: shift.date,
+              employee: emp.name,
+              employeeId: emp.id,
+              startTime: shift.start_time,
+              endTime: shift.end_time,
+              location: shift.location_name,
+              locationId: shift.location_id,
+              kind: 'Work',
+              status: 'confirmed'
+            };
+            realShifts.push(s);
+
+            const start = new Date(`2000-01-01T${shift.start_time}`);
+            const end = new Date(`2000-01-01T${shift.end_time}`);
+            const diffHours = Math.max(0, (end - start) / (1000 * 60 * 60));
+
+            totalHrs += diffHours;
+            const locName = shift.location_name || 'Unspecified';
+            hrsByLoc[locName] = (hrsByLoc[locName] || 0) + diffHours;
+          });
+        }
+      });
+      
+      setCurrentWeekShifts(realShifts);
+      setTotalWorkingHours(totalHrs);
+      setHoursByLocation(hrsByLoc);
+    } catch (err) {
+      console.error('Error fetching dynamic week schedule:', err);
+    }
   };
 
   const calculateWorkingHours = () => {
@@ -252,7 +269,7 @@ export default function AssignShifts() {
       setSelectedEmployee('');
       setSelectedDate(toIsoUTC(getUpcomingSaturdayUTC()));
       setStartTime(''); setEndTime(''); setSelectedLocation(''); setSelectedKind('Work'); setWorkingHours(0); setDraftShift(null);
-      loadCurrentWeekSchedule();
+      await loadCurrentWeekSchedule();
       setTimeout(() => setShowSuccess(false), 5000);
     } catch (error) {
       console.error('Error assigning shift:', error);
@@ -366,13 +383,6 @@ export default function AssignShifts() {
     return { days, byDate };
   };
 
-  // Inline edit for preview shifts
-  const beginEditShift = (shift) => { setEditingShiftId(shift.id); setEditFields({ startTime: shift.startTime, endTime: shift.endTime, locationId: shift.locationId, kind: shift.kind }); };
-  const cancelEditShift = () => setEditingShiftId(null);
-  const saveEditShift = () => {
-    setPreviewShifts(prev => prev.map(s => s.id === editingShiftId ? { ...s, startTime: editFields.startTime, endTime: editFields.endTime, locationId: Number(editFields.locationId), location: locations.find(l => l.id === Number(editFields.locationId))?.name || s.location, kind: editFields.kind } : s));
-    setEditingShiftId(null);
-  };
   const removePreviewShift = (id) => setPreviewShifts(prev => prev.filter(s => s.id !== id));
 
   const handleDeleteLocation = async (id) => {
@@ -580,40 +590,11 @@ export default function AssignShifts() {
                   {dayShifts.length === 0 && (<div className="text-xs text-gray-400">No shifts</div>)}
                   {dayShifts.map((shift, idx) => (
                     <div key={shift.id} className={`${idx % 2 === 0 ? 'bg-gray-50' : 'bg-gray-100'} border border-gray-200 rounded p-2 flex items-center justify-between`}>
-                      {editingShiftId === shift.id ? (
-                        <div className="flex-1 grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
-                          <input type="time" value={editFields.startTime} onChange={e => setEditFields(f => ({ ...f, startTime: e.target.value }))} className="px-2 py-1 border border-gray-300 rounded" />
-                          <input type="time" value={editFields.endTime} onChange={e => setEditFields(f => ({ ...f, endTime: e.target.value }))} className="px-2 py-1 border border-gray-300 rounded" />
-                          <select value={editFields.locationId || ''} onChange={e => setEditFields(f => ({ ...f, locationId: e.target.value }))} className="px-2 py-1 border border-gray-300 rounded">
-                            <option value="">Select location...</option>
-                            {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-                          </select>
-                          <select value={editFields.kind} onChange={e => setEditFields(f => ({ ...f, kind: e.target.value }))} className="px-2 py-1 border border-gray-300 rounded">
-                            {shiftKinds.map(k => <option key={k} value={k}>{k}</option>)}
-                          </select>
-                        </div>
-                      ) : (
-                        <div className="flex-1">
-                          <div className="text-sm text-gray-800">{formatTime(shift.startTime)} - {formatTime(shift.endTime)}</div>
-                          <div className="text-xs text-gray-500">{shift.location} {shift.kind !== 'Work' && (<span className="ml-1 inline-block px-1 rounded bg-gray-200 text-gray-700">{shift.kind}</span>)}</div>
-                        </div>
-                      )}
+                      <div className="flex-1">
+                        <div className="text-sm text-gray-800">{formatTime(shift.startTime)} - {formatTime(shift.endTime)}</div>
+                        <div className="text-xs text-gray-500">{shift.location} {shift.kind !== 'Work' && (<span className="ml-1 inline-block px-1 rounded bg-gray-200 text-gray-700">{shift.kind}</span>)}</div>
+                      </div>
                       <div className="ml-2 flex items-center space-x-2">
-                        {shift.isPreview && editingShiftId !== shift.id && (
-                          <button onClick={() => beginEditShift(shift)} className="p-1 rounded hover:bg-gray-200" title="Edit">
-                            <PencilSquareIcon className="h-4 w-4 text-gray-600" />
-                          </button>
-                        )}
-                        {editingShiftId === shift.id && (
-                          <>
-                            <button onClick={saveEditShift} className="p-1 rounded hover:bg-gray-200" title="Save">
-                              <CheckIcon className="h-4 w-4 text-green-600" />
-                            </button>
-                            <button onClick={cancelEditShift} className="p-1 rounded hover:bg-gray-200" title="Cancel">
-                              <XMarkIcon className="h-4 w-4 text-gray-600" />
-                            </button>
-                          </>
-                        )}
                         {shift.isPreview && (
                           <button onClick={() => removePreviewShift(shift.id)} className="p-1 rounded hover:bg-gray-200" title="Delete">
                             <TrashIcon className="h-4 w-4 text-red-600" />

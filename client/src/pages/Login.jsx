@@ -5,8 +5,8 @@ import { useAuth } from '../context/AuthContext';
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('alice@acme.com');
-  const [password, setPassword] = useState('Password123!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -17,6 +17,7 @@ export default function Login() {
     try {
       const me = await login(email, password);
       if (me.role === 'Manager') navigate('/manager/dashboard');
+      else if (me.role === 'Viewer') navigate('/viewer');
       else navigate('/employee/dashboard');
     } catch (err) {
       setError(err?.response?.data?.error || 'Login failed');

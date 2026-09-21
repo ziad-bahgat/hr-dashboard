@@ -14,10 +14,12 @@ router.get('/', (req, res) => {
 // Employee: Check-in (creates a new shift if none open)
 router.post('/check-in', (req, res) => {
   const userId = req.user.id;
-  const { location, deviceType } = req.body || {};
+  const { location, deviceType, latitude: flatLat, longitude: flatLng } = req.body || {};
   const timestamp = new Date().toISOString();
-  const latitude = location && Number.isFinite(location.latitude) ? location.latitude : null;
-  const longitude = location && Number.isFinite(location.longitude) ? location.longitude : null;
+  const inputLat = location ? location.latitude : flatLat;
+  const inputLng = location ? location.longitude : flatLng;
+  const latitude = inputLat != null && Number.isFinite(Number(inputLat)) ? Number(inputLat) : null;
+  const longitude = inputLng != null && Number.isFinite(Number(inputLng)) ? Number(inputLng) : null;
 
   const open = db.getOpenShiftForUser(userId);
   if (open) return res.status(400).json({ error: 'Open shift already exists. Please check out first.' });
@@ -43,10 +45,12 @@ router.post('/check-in', (req, res) => {
 // Employee: Check-out (closes the latest open shift)
 router.post('/check-out', (req, res) => {
   const userId = req.user.id;
-  const { location } = req.body || {};
+  const { location, latitude: flatLat, longitude: flatLng } = req.body || {};
   const timestamp = new Date().toISOString();
-  const latitude = location && Number.isFinite(location.latitude) ? location.latitude : null;
-  const longitude = location && Number.isFinite(location.longitude) ? location.longitude : null;
+  const inputLat = location ? location.latitude : flatLat;
+  const inputLng = location ? location.longitude : flatLng;
+  const latitude = inputLat != null && Number.isFinite(Number(inputLat)) ? Number(inputLat) : null;
+  const longitude = inputLng != null && Number.isFinite(Number(inputLng)) ? Number(inputLng) : null;
 
   // Check if location is near a saved location
   let locationName = null;

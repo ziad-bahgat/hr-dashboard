@@ -62,6 +62,23 @@ export function AuthProvider({ children }) {
     return resp.data.user;
   };
 
+  const refreshUser = async () => {
+    if (!token) return;
+    try {
+      const resp = await api.get('/auth/me');
+      setUser(resp.data);
+    } catch (error) {
+      console.error('Failed to refresh user data:', error);
+    }
+  };
+
+  // Synchronize localStorage cache with database on initial mount
+  useEffect(() => {
+    if (token) {
+      refreshUser();
+    }
+  }, []);
+
   const logout = async () => {
     try {
       // Call backend logout endpoint to record logout time
@@ -77,16 +94,16 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const getCurrentLocation = () => new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve(null);
+  const getCurrentLocation = () => new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('Geolocation is not supported by this browser.'));
     navigator.geolocation.getCurrentPosition(
       (pos) => resolve({ 
         latitude: pos.coords.latitude, 
         longitude: pos.coords.longitude, 
         timestamp: new Date().toISOString() 
       }),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      (err) => reject(err),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   });
 
@@ -98,7 +115,7 @@ export function AuthProvider({ children }) {
     return 'desktop';
   };
 
-  const value = useMemo(() => ({ user, token, login, logout, setUser, getCurrentLocation, getDeviceType, socket }), [user, token, socket]);
+  const value = useMemo(() => ({ user, token, login, logout, setUser, refreshUser, getCurrentLocation, getDeviceType, socket }), [user, token, socket]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

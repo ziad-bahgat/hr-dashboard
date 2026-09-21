@@ -1,13 +1,14 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { getAvatarUrl } from '../utils/avatar';
 
 export default function Sidebar({ items }) {
   const { user } = useAuth();
   return (
     <div className="w-64 bg-white border-r border-gray-200 min-h-[calc(100vh-56px)] p-4 sticky top-14">
       <div className="flex items-center gap-3 mb-6">
-        <img src={user?.avatarUrl || 'https://via.placeholder.com/64'} alt="avatar" className="w-12 h-12 rounded-full border" />
+        <img src={getAvatarUrl(user?.name, user?.profileUrl || user?.profile_url)} alt="avatar" className="w-12 h-12 rounded-full border" />
         <div>
           <div className="font-semibold">{user?.name}</div>
           <div className="text-xs text-gray-500">{user?.email}</div>

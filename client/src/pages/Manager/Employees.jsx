@@ -6,7 +6,20 @@ function EmployeeModal({ employee, onClose }) {
   const [details, setDetails] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [hasChanges, setHasChanges] = useState(false);
+  const [pendingChanges, setPendingChanges] = useState({
+    tasksToDelete: [],
+    tasksToUpdate: {},
+    shiftsToDelete: [],
+    assignedShiftsToDelete: [],
+    balanceUpdates: null
+  });
+  
+  const hasChanges = pendingChanges.tasksToDelete.length > 0 || 
+    Object.keys(pendingChanges.tasksToUpdate).length > 0 ||
+    pendingChanges.shiftsToDelete.length > 0 ||
+    pendingChanges.assignedShiftsToDelete.length > 0 ||
+    pendingChanges.balanceUpdates !== null;
+
   const [loginHistoryLimit, setLoginHistoryLimit] = useState(4);
 
   const refresh = async () => {
@@ -15,6 +28,13 @@ function EmployeeModal({ employee, onClose }) {
       setError(null);
       const res = await api.get(`/users/${employee.id}/comprehensive`);
       setDetails(res.data);
+      setPendingChanges({
+        tasksToDelete: [],
+        tasksToUpdate: {},
+        shiftsToDelete: [],
+        assignedShiftsToDelete: [],
+        balanceUpdates: null
+      });
     } catch (err) {
       console.error('Error fetching employee details:', err);
       setError('Failed to load employee details. Please try again.');
@@ -29,66 +49,35 @@ function EmployeeModal({ employee, onClose }) {
     }
   }, [employee]);
 
-  const updateTask = async (taskId, fields) => {
-    try {
-      await api.put(`/tasks/${taskId}`, fields);
-      setHasChanges(true);
-      await refresh();
-    } catch (err) {
-      console.error('Error updating task:', err);
-      alert('Failed to update task. Please try again.');
-    }
+  const updateTask = (taskId, fields) => {
+    setPendingChanges(prev => ({
+      ...prev,
+      tasksToUpdate: {
+        ...prev.tasksToUpdate,
+        [taskId]: { ...(prev.tasksToUpdate[taskId] || {}), ...fields }
+      }
+    }));
   };
 
-  const deleteTask = async (taskId) => {
-    if (!confirm('Are you sure you want to delete this task?')) return;
-    
-    try {
-      await api.delete(`/tasks/${taskId}`);
-      setHasChanges(true);
-      await refresh();
-    } catch (err) {
-      console.error('Error deleting task:', err);
-      alert('Failed to delete task. Please try again.');
-    }
+  const deleteTask = (taskId) => {
+    setPendingChanges(prev => ({
+      ...prev,
+      tasksToDelete: [...prev.tasksToDelete, taskId]
+    }));
   };
 
-  const deleteShift = async (shiftId) => {
-    if (!confirm('Are you sure you want to delete this shift?')) return;
-    
-    try {
-      await api.delete(`/shifts/${shiftId}`);
-      setHasChanges(true);
-      await refresh();
-    } catch (err) {
-      console.error('Error deleting shift:', err);
-      alert('Failed to delete shift. Please try again.');
-    }
+  const deleteShift = (shiftId) => {
+    setPendingChanges(prev => ({
+      ...prev,
+      shiftsToDelete: [...prev.shiftsToDelete, shiftId]
+    }));
   };
 
-  const deleteAssignedShift = async (shiftId) => {
-    if (!confirm('Are you sure you want to delete this assigned shift?')) return;
-    
-    try {
-      console.log('Deleting assigned shift:', { employeeId: employee.id, shiftId });
-      
-      const response = await api.delete(`/employee-shifts/${employee.id}/${shiftId}`);
-      console.log('Delete response:', response.data);
-      
-      setHasChanges(true);
-      await refresh();
-      
-      // Show success message
-      alert('Assigned shift deleted successfully!');
-      
-    } catch (err) {
-      console.error('Error deleting assigned shift:', err);
-      console.error('Error response:', err.response?.data);
-      console.error('Error status:', err.response?.status);
-      
-      const errorMsg = err.response?.data?.error || 'Failed to delete assigned shift. Please try again.';
-      alert(`Error: ${errorMsg}`);
-    }
+  const deleteAssignedShift = (shiftId) => {
+    setPendingChanges(prev => ({
+      ...prev,
+      assignedShiftsToDelete: [...prev.assignedShiftsToDelete, shiftId]
+    }));
   };
 
   const exportToExcel = () => {
@@ -122,13 +111,30 @@ function EmployeeModal({ employee, onClose }) {
     if (!hasChanges) return;
     
     try {
-      // Refresh to get latest data
+      setLoading(true);
+      
+      for (const id of pendingChanges.tasksToDelete) {
+        await api.delete(`/tasks/${id}`);
+      }
+      for (const [id, fields] of Object.entries(pendingChanges.tasksToUpdate)) {
+        await api.put(`/tasks/${id}`, fields);
+      }
+      for (const id of pendingChanges.shiftsToDelete) {
+        await api.delete(`/shifts/${id}`);
+      }
+      for (const id of pendingChanges.assignedShiftsToDelete) {
+        await api.delete(`/employee-shifts/${employee.id}/${id}`);
+      }
+      if (pendingChanges.balanceUpdates !== null) {
+        await api.put(`/users/${employee.id}/balances`, pendingChanges.balanceUpdates);
+      }
+      
       await refresh();
-      setHasChanges(false);
       alert('Changes saved successfully!');
     } catch (err) {
       console.error('Error saving changes:', err);
       alert('Failed to save changes. Please try again.');
+      setLoading(false);
     }
   };
 
@@ -151,9 +157,9 @@ function EmployeeModal({ employee, onClose }) {
         <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-gray-50 rounded-t-lg">
           <div className="flex items-center gap-3">
             <img 
-              src={details?.profileUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(employee.name)}&background=random`} 
+              src={`https://ui-avatars.com/api/?name=${encodeURIComponent(employee.name)}&background=0D8ABC&color=fff`} 
               alt="avatar" 
-              className="w-12 h-12 rounded-full border-2 border-gray-200" 
+              className="w-12 h-12 rounded-full border-2 border-gray-200 shadow-sm"
             />
             <div>
               <h2 className="text-xl font-semibold text-gray-900">{employee.name}</h2>
@@ -223,11 +229,11 @@ function EmployeeModal({ employee, onClose }) {
               <Card title="Hours This Month">
                 <div className="grid grid-cols-2 gap-4">
                   <div className="text-center p-4 bg-blue-50 rounded-lg">
-                    <div className="text-2xl font-bold text-blue-600">{details.totalHoursScheduled}</div>
+                    <div className="text-2xl font-bold text-blue-600">{details.totalHoursScheduled}h</div>
                     <div className="text-sm text-blue-800">Hours Scheduled</div>
                   </div>
                   <div className="text-center p-4 bg-green-50 rounded-lg">
-                    <div className="text-2xl font-bold text-green-600">{details.totalHoursWorked}</div>
+                    <div className="text-2xl font-bold text-green-600">{details.totalHoursWorked}h</div>
                     <div className="text-sm text-green-800">Hours Worked</div>
                   </div>
                 </div>
@@ -239,11 +245,47 @@ function EmployeeModal({ employee, onClose }) {
                 </button>
               </Card>
 
+              {/* Leave Balances Manager Override */}
+              <Card title="Leave Balances Override">
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-1">
+                    <label className="text-sm font-medium text-gray-700">Annual Leave Balance</label>
+                    <input 
+                      type="number" 
+                      className="border rounded px-3 py-2 w-full focus:ring-2 focus:ring-blue-500"
+                      defaultValue={details.annual_balance} 
+                      onChange={(e) => setPendingChanges(prev => ({
+                        ...prev, 
+                        balanceUpdates: { 
+                          ...(prev.balanceUpdates || { annualBalance: details.annual_balance, casualBalance: details.casual_balance }), 
+                          annualBalance: Number(e.target.value) 
+                        }
+                      }))}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-sm font-medium text-gray-700">Urgent Leave Balance</label>
+                    <input 
+                      type="number" 
+                      className="border rounded px-3 py-2 w-full focus:ring-2 focus:ring-amber-500"
+                      defaultValue={details.casual_balance} 
+                      onChange={(e) => setPendingChanges(prev => ({
+                        ...prev, 
+                        balanceUpdates: { 
+                          ...(prev.balanceUpdates || { annualBalance: details.annual_balance, casualBalance: details.casual_balance }), 
+                          casualBalance: Number(e.target.value) 
+                        }
+                      }))}
+                    />
+                  </div>
+                </div>
+              </Card>
+
               {/* Tasks */}
               <Card title="Assigned Tasks">
                 <div className="space-y-3">
-                  {details.tasks && details.tasks.length > 0 ? (
-                    details.tasks.map((task) => (
+                  {details.tasks && details.tasks.filter(t => !pendingChanges.tasksToDelete.includes(t.id)).length > 0 ? (
+                    details.tasks.filter(t => !pendingChanges.tasksToDelete.includes(t.id)).map((task) => (
                       <div key={task.id} className="flex items-center gap-3 p-3 border rounded-lg">
                         <input 
                           defaultValue={task.name || ''} 
@@ -303,8 +345,8 @@ function EmployeeModal({ employee, onClose }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {details.assignedShifts && details.assignedShifts.length > 0 ? (
-                        details.assignedShifts.map((shift) => (
+                      {details.assignedShifts && details.assignedShifts.filter(s => !pendingChanges.assignedShiftsToDelete.includes(s.id)).length > 0 ? (
+                        details.assignedShifts.filter(s => !pendingChanges.assignedShiftsToDelete.includes(s.id)).map((shift) => (
                           <tr key={shift.id} className="border-b border-gray-100 last:border-0">
                             <td className="py-3 px-2">{shift.date || 'N/A'}</td>
                             <td className="py-3 px-2">{shift.start_time || 'N/A'}</td>
@@ -312,14 +354,6 @@ function EmployeeModal({ employee, onClose }) {
                             <td className="py-3 px-2">{shift.location_name || 'N/A'}</td>
                             <td className="py-3 px-2">
                               <div className="flex gap-2">
-                                <button 
-                                  className="text-blue-600 hover:text-blue-800 p-1"
-                                  title="Edit shift"
-                                >
-                                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                  </svg>
-                                </button>
                                 <button 
                                   onClick={() => deleteAssignedShift(shift.id)} 
                                   className="text-red-600 hover:text-red-800 p-1"
@@ -357,8 +391,8 @@ function EmployeeModal({ employee, onClose }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {details.shifts && details.shifts.length > 0 ? (
-                        details.shifts.slice(0, loginHistoryLimit).map((shift) => (
+                      {details.shifts && details.shifts.filter(s => !pendingChanges.shiftsToDelete.includes(s.id)).length > 0 ? (
+                        details.shifts.filter(s => !pendingChanges.shiftsToDelete.includes(s.id)).slice(0, loginHistoryLimit).map((shift) => (
                           <tr key={shift.id} className="border-b border-gray-100 last:border-0">
                             <td className="py-3 px-2">{shift.check_in_date || 'N/A'}</td>
                             <td className="py-3 px-2">{shift.check_in_time_12h || 'N/A'}</td>
@@ -366,14 +400,6 @@ function EmployeeModal({ employee, onClose }) {
                             <td className="py-3 px-2">{shift.check_in_location_name || 'N/A'}</td>
                             <td className="py-3 px-2">
                               <div className="flex gap-2">
-                                <button 
-                                  className="text-blue-600 hover:text-blue-800 p-1"
-                                  title="Edit shift"
-                                >
-                                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                  </svg>
-                                </button>
                                 <button 
                                   onClick={() => deleteShift(shift.id)} 
                                   className="text-red-600 hover:text-red-800 p-1"
@@ -450,7 +476,11 @@ export default function Employees() {
           {users.map((u) => (
             <div key={u.id} className="py-2 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <img src={u.avatarUrl} alt="avatar" className="w-8 h-8 rounded-full border" />
+                <img 
+                  src={`https://ui-avatars.com/api/?name=${encodeURIComponent(u.name)}&background=0D8ABC&color=fff`} 
+                  alt="avatar" 
+                  className="w-8 h-8 rounded-full border shadow-sm"
+                />
                 <div>
                   <button className="text-blue-700 underline" onClick={() => setSelected(u)}>{u.name}</button>
                   <div className="text-xs text-gray-500">ID: {u.id}</div>

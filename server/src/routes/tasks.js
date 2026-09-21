@@ -22,33 +22,63 @@ router.get('/assigned-by/me', requireRole('Manager'), (req, res) => {
   res.json(tasks.sort((a, b) => (a.created_at < b.created_at ? 1 : -1)));
 });
 
-// Create task (Manager)
-router.post('/', requireRole('Manager'), (req, res) => {
-  const { userId, name, description, dueDate } = req.body || {};
-  if (!userId || !description) return res.status(400).json({ error: 'userId and description are required' });
+// Create task (Manager for any; Employee for self)
+router.post('/', (req, res) => {
+  let { userId, name, description, dueDate } = req.body || {};
+  if (!description) return res.status(400).json({ error: 'Description is required' });
+  
+  // If employee, force self-assignment
+  if (req.user.role === 'Employee') {
+    userId = req.user.id;
+  }
+
+  if (!userId) return res.status(400).json({ error: 'userId is required' });
+
   const task = db.createTask({ userId, name, description, assignedBy: req.user.id, dueDate });
-  // notify assignee
-  db.createNotification(userId, { message: `New task assigned: ${name || description}` , type: 'task' });
+  
+  // notify assignee (if not self)
+  if (userId !== req.user.id) {
+    db.createNotification({ userId, message: `New task assigned: ${name || description}` , type: 'task' });
+  }
+  
   res.status(201).json(task);
 });
 
-// Update task (Manager)
-router.put('/:taskId', requireRole('Manager'), (req, res) => {
+// Update task (Manager for any; Employee for self-assigned)
+router.put('/:taskId', (req, res) => {
   const taskId = Number(req.params.taskId);
   const { name, description, dueDate, status } = req.body || {};
+  
+  const existing = db.getTask(taskId);
+  if (!existing) return res.status(404).json({ error: 'Not found' });
+
+  // Security check: Employee can only edit if they are the 'assigned_by' (i.e. self-task)
+  if (req.user.role !== 'Manager' && existing.assigned_by !== req.user.id) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+
   const task = db.updateTask(taskId, { name, description, due_date: dueDate, status, modified_by: req.user.id });
-  if (!task) return res.status(404).json({ error: 'Not found' });
-  if (task.user_id) db.createNotification(task.user_id, { message: `Task updated: ${task.name || task.description}`, type: 'task' });
+  if (task.user_id && task.user_id !== req.user.id) {
+    db.createNotification({ userId: task.user_id, message: `Task updated: ${task.name || task.description}`, type: 'task' });
+  }
   res.json(task);
 });
 
-// Delete task (Manager)
-router.delete('/:taskId', requireRole('Manager'), (req, res) => {
+// Delete task (Manager for any; Employee for self-assigned)
+router.delete('/:taskId', (req, res) => {
   const taskId = Number(req.params.taskId);
   const existing = db.getTask(taskId);
   if (!existing) return res.status(404).json({ error: 'Not found' });
+
+  // Security check: Employee can only delete if they are the 'assigned_by'
+  if (req.user.role !== 'Manager' && existing.assigned_by !== req.user.id) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+
   db.deleteTask(taskId);
-  if (existing.user_id) db.createNotification(existing.user_id, { message: `Task deleted: ${existing.name || existing.description}`, type: 'task' });
+  if (existing.user_id && existing.user_id !== req.user.id) {
+    db.createNotification({ userId: existing.user_id, message: `Task deleted: ${existing.name || existing.description}`, type: 'task' });
+  }
   res.status(204).end();
 });
 
@@ -62,7 +92,7 @@ router.patch('/:taskId/status', (req, res) => {
     return res.status(403).json({ error: 'Forbidden' });
   }
   const updated = db.updateTask(taskId, { status, modified_by: req.user.id });
-  if (task.user_id) db.createNotification(task.user_id, { message: `Task status changed to ${status}`, type: 'task' });
+  if (task.user_id) db.createNotification({ userId: task.user_id, message: `Task status changed to ${status}`, type: 'task' });
   res.json(updated);
 });
 

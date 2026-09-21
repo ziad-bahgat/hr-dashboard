@@ -14,4 +14,9 @@ router.post('/:id/read', (req, res) => {
   res.json({ ok: true });
 });
 
+router.post('/read-all', (req, res) => {
+  db.markAllNotificationsAsRead(req.user.id);
+  res.json({ ok: true });
+});
+
 export default router;

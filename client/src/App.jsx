@@ -15,7 +15,7 @@ import EmployeeDirectory from './pages/Employee/Directory.jsx';
 
 import ManagerLayout from './pages/ManagerLayout.jsx';
 import ManagerDashboard from './pages/Manager/Dashboard.jsx';
-import ManagerShifts from './pages/Manager/Shifts.jsx';
+import ManagerEmployeeTracking from './pages/Manager/EmployeeTracking.jsx';
 import ManagerEmployees from './pages/Manager/Employees.jsx';
 import ManagerAssignTasks from './pages/Manager/AssignTasks.jsx';
 import ManagerAssignShifts from './pages/Manager/AssignShifts.jsx';
@@ -28,16 +28,24 @@ function Protected({ children, roles }) {
   return children;
 }
 
+function RootRedirect() {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" />;
+  if (user.role === 'Manager') return <Navigate to="/manager/dashboard" />;
+  if (user.role === 'Viewer') return <Navigate to="/viewer" />;
+  return <Navigate to="/employee/dashboard" />;
+}
+
 export default function App() {
   return (
     <AuthProvider>
-      <div className="min-h-screen flex flex-col">
+      <div className="min-h-screen bg-gray-100 flex flex-col">
         <NavBar />
-        <div className="max-w-6xl mx-auto w-full p-4 flex-1">
+        <main className="w-full max-w-[2200px] 2xl:max-w-[98%] mx-auto p-4 md:p-8 flex-1">
           <Routes>
             <Route path="/login" element={<Login />} />
 
-            <Route path="/" element={<Protected><Navigate to="/employee/dashboard" /></Protected>} />
+            <Route path="/" element={<RootRedirect />} />
 
             <Route path="/viewer" element={<Protected roles={["Viewer", "Manager"]}><ViewerDashboard /></Protected>} />
 
@@ -52,7 +60,7 @@ export default function App() {
 
             <Route path="/manager" element={<Protected roles={["Manager"]}><ManagerLayout /></Protected>}>
               <Route path="dashboard" element={<ManagerDashboard />} />
-              <Route path="shifts" element={<ManagerShifts />} />
+              <Route path="tracking" element={<ManagerEmployeeTracking />} />
               <Route path="employees" element={<ManagerEmployees />} />
               <Route path="assign-tasks" element={<ManagerAssignTasks />} />
               <Route path="assign-shift" element={<ManagerAssignShifts />} />
@@ -60,7 +68,7 @@ export default function App() {
               <Route path="directory" element={<EmployeeDirectory />} />
             </Route>
           </Routes>
-        </div>
+        </main>
       </div>
     </AuthProvider>
   );

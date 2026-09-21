@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import Card from '../../components/Card';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../api';
+import { getAvatarUrl } from '../../utils/avatar';
 
 export default function Profile() {
   const { user, setUser } = useAuth();
@@ -24,9 +25,21 @@ export default function Profile() {
 
   const changePassword = async () => {
     setMsg('');
-    await api.put('/users/me/password', pwd);
-    setPwd({ currentPassword: '', newPassword: '' });
-    setMsg('Password updated');
+    if (!pwd.newPassword || pwd.newPassword.length < 8) {
+      alert('Password must be at least 8 characters long.');
+      return;
+    }
+    if (!/\d/.test(pwd.newPassword)) {
+      alert('Password must contain at least one number.');
+      return;
+    }
+    try {
+      await api.put('/users/me/password', pwd);
+      setPwd({ currentPassword: '', newPassword: '' });
+      setMsg('Password updated');
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to update password');
+    }
   };
 
   const uploadAvatar = async (e) => {
@@ -52,13 +65,11 @@ export default function Profile() {
       <Card title="My Profile">
         <div className="flex items-start gap-4">
           <div className="relative">
-            <img src={user?.avatarUrl || 'https://via.placeholder.com/96'} alt="avatar" className="w-24 h-24 rounded-full border object-cover" />
-            {uploading && (
-              <div className="absolute inset-0 bg-white/70 rounded-full flex items-center justify-center text-xs">Uploading…</div>
-            )}
-            <div className="mt-2">
-              <input type="file" accept="image/*" onChange={uploadAvatar} disabled={uploading} />
-            </div>
+            <img 
+              src={getAvatarUrl(user?.name, user?.profileUrl || user?.profile_url)} 
+              alt="avatar" 
+              className="w-24 h-24 rounded-full border shadow-md object-cover" 
+            />
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">
             <div>

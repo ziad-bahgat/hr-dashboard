@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import api from '../api';
+import { useAuth } from '../context/AuthContext';
 
 export default function Notifications() {
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
+  const { socket } = useAuth();
 
   const refresh = async () => {
     const { data } = await api.get('/notifications');
@@ -12,15 +14,30 @@ export default function Notifications() {
 
   useEffect(() => { refresh(); }, []);
 
+  // Listen directly on the Socket channel for realtime notifications
+  useEffect(() => {
+    if (socket) {
+      const handleNotif = (newNotif) => {
+        setItems((prev) => [newNotif, ...prev]);
+      };
+      socket.on('notification', handleNotif);
+      return () => socket.off('notification', handleNotif);
+    }
+  }, [socket]);
+
   const unread = items.filter((n) => !n.read).length;
-  const markRead = async (id) => {
-    await api.post(`/notifications/${id}/read`);
-    await refresh();
+  
+  const handleToggle = () => {
+    if (!open && unread > 0) {
+      setItems((prev) => prev.map((n) => ({ ...n, read: 1 })));
+      api.post('/notifications/read-all').catch(err => console.error('Failed to mark notifications read', err));
+    }
+    setOpen(!open);
   };
 
   return (
     <div className="relative">
-      <button onClick={() => setOpen(!open)} className="relative">
+      <button onClick={handleToggle} className="relative">
         <span className="inline-block w-5 h-5">🔔</span>
         {unread > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] px-1 rounded">{unread}</span>}
       </button>
@@ -29,10 +46,9 @@ export default function Notifications() {
           <div className="max-h-80 overflow-y-auto">
             {items.length === 0 && <div className="p-3 text-sm text-gray-500">No notifications</div>}
             {items.map((n) => (
-              <div key={n.id} className="p-3 border-b last:border-0">
+              <div key={n.id} className={`p-3 border-b last:border-0 ${!n.read ? 'bg-blue-50/50' : ''}`}>
                 <div className="text-sm">{n.message}</div>
                 <div className="text-xs text-gray-500">{new Date(n.created_at).toLocaleString()}</div>
-                {!n.read && <button className="text-xs text-blue-600 mt-1" onClick={() => markRead(n.id)}>Mark read</button>}
               </div>
             ))}
           </div>
