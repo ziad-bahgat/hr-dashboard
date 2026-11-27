@@ -24,3 +24,10 @@ server/.env
 
 # Misc
 coverage/
+# Local databases and build output
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+client/dist/
+server/server/uploads/
+.agents/

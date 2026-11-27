@@ -1,6 +1,10 @@
 # HR Dashboard (React + Express + SQLite)
 
-A minimal HR dashboard with authentication, roles, task management, time/location logging, and Tailwind UI.
+A full-stack HR dashboard with authentication, roles, task management and time/location logging, built with React, Express and SQLite.
+
+> **How it was built:** I defined the requirements and iterated on the product, and used AI coding tools (Cursor) to generate and refine much of the code. Most commits in this history come from that AI agent.
+
+> **Demo only:** the seed accounts below are sample data for local testing. Do not deploy with the default credentials or the default `JWT_SECRET`.
 
 ## Features
 - JWT auth (email + password) with roles: Employee, Viewer, Manager
@@ -69,6 +73,3 @@ Backend reads `JWT_SECRET` from `server/.env` if provided. Defaults to a develop
 Notes:
 - If `winget` is not available, the script falls back to Chocolatey if present.
 - If neither is available, please install Node.js LTS manually then re-run the installer.
-
-code instalation : git clone --branch cursor/build-hr-dashboard-with-react-and-nodejs-0462 --single-branch https://github.com/vista-proom/hr-dashboard-react.git
-code instalation : git clone https://github.com/vista-proom/hr-dashboard-react.git
