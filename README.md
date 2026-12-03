@@ -26,7 +26,7 @@ A full-stack HR dashboard with authentication, roles, task management and time/l
 
 ![Employee my shifts](images/IMG_20261203_114041_328.jpg)
 
-> **Demo only:** the seed accounts below are sample data for local testing. Do not deploy with the default credentials or the default `JWT_SECRET`.
+> **Demo only:** the seed accounts are sample data for local testing. Do not deploy with the default credentials or the default `JWT_SECRET`.
 
 ## Features
 - JWT auth (email + password) with roles: Employee, Viewer, Manager
@@ -47,12 +47,6 @@ This will install all dependencies (root, server, client) and run both apps conc
 
 - Frontend: http://localhost:5173
 - Backend: http://localhost:4000
-
-## Default Seed Users
-- Manager: manager@acme.com / Password123!
-- Viewer: viewer@acme.com / Password123!
-- Employee A: alice@acme.com / Password123!
-- Employee B: bob@acme.com / Password123!
 
 ## Environment
 Backend reads `JWT_SECRET` from `server/.env` if provided. Defaults to a development secret.
