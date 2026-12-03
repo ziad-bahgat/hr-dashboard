@@ -2,6 +2,30 @@
 
 A full-stack HR dashboard with authentication, roles, task management and time/location logging, built with React, Express and SQLite.
 
+## Screenshots
+
+**Manager: task orchestration.** Assign tasks to employees and track status and target dates.
+
+![Manager task orchestration](images/IMG_20261203_114049_530.jpg)
+
+**Manager: live employee tracking.** See who is checked in and who is out, with location and duration.
+
+![Manager employee tracking](images/IMG_20261203_114051_413.jpg)
+
+**Employee: dashboard.** Active tasks, recorded shifts and leave balance at a glance.
+
+![Employee dashboard](images/IMG_20261203_114044_074.jpg)
+
+**Employee: tasks.** Assigned work with due date and status updates.
+
+![Employee tasks](images/IMG_20261203_114046_481.jpg)
+
+**Manager: assign shifts** and **employee: my shifts.**
+
+![Manager assign shift](images/IMG_20261203_114039_571.jpg)
+
+![Employee my shifts](images/IMG_20261203_114041_328.jpg)
+
 > **How it was built:** I defined the requirements and iterated on the product, and used AI coding tools (Cursor) to generate and refine much of the code. Most commits in this history come from that AI agent.
 
 > **Demo only:** the seed accounts below are sample data for local testing. Do not deploy with the default credentials or the default `JWT_SECRET`.
