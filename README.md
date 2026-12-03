@@ -26,8 +26,6 @@ A full-stack HR dashboard with authentication, roles, task management and time/l
 
 ![Employee my shifts](images/IMG_20261203_114041_328.jpg)
 
-> **How it was built:** I defined the requirements and iterated on the product, and used AI coding tools (Cursor) to generate and refine much of the code. Most commits in this history come from that AI agent.
-
 > **Demo only:** the seed accounts below are sample data for local testing. Do not deploy with the default credentials or the default `JWT_SECRET`.
 
 ## Features
